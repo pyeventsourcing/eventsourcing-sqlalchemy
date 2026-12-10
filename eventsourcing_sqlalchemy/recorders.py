@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import select
 import time
-from threading import Thread
+from threading import Event, Thread
 from typing import Any, Callable, List, Optional, Sequence, Type, cast
 from uuid import UUID
 
@@ -75,14 +75,12 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
             schema_name=schema_name,
         )
         self.events_table_name = events_table_name
-        record_cls_name = "".join(
-            [
-                s.capitalize()
-                for s in (schema_name or "").split("_") + events_table_name.rstrip(
-                    "s"
-                ).split("_")
-            ]
-        )
+        record_cls_name = "".join([
+            s.capitalize()
+            for s in (schema_name or "").split("_") + events_table_name.rstrip(
+                "s"
+            ).split("_")
+        ])
         if not for_snapshots:
             base_cls: Type[EventRecord] = self.datastore.base_stored_event_record_cls
             self._has_autoincrementing_ids = True
@@ -330,15 +328,24 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
         topics: Sequence[str] = (),
     ) -> None:
         assert isinstance(recorder, SQLAlchemyApplicationRecorder)
+        self._is_listening = Event()
+        self._listen_thread = Thread(target=self._listen_to_db)
         super().__init__(recorder=recorder, gt=gt, topics=topics)
-        self._listen_thread = Thread(target=self._listen)
-        self._listen_thread.start()
 
     def __exit__(self, *args: object, **kwargs: Any) -> None:
         super().__exit__(*args, **kwargs)
         self._listen_thread.join()
 
     def _listen(self) -> None:
+        self._listen_thread.start()
+        self._is_listening.wait()
+        try:
+            self._maybe_raise_thread_error()
+        except Exception:
+            self._listen_thread.join()
+            raise
+
+    def _listen_to_db(self) -> None:
         assert self._recorder.datastore.engine
         assert self._recorder.datastore.engine.dialect.name == "postgresql"
         notification_handler = self.__get_notification_handler()
@@ -350,6 +357,7 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
 
                 cur = raw_conn.cursor()
                 cur.execute(f"LISTEN {self._recorder.channel_name};")
+                self._is_listening.set()
 
                 while not self._has_been_stopped and not self._thread_error:
                     if select.select([raw_conn], [], [], 0.1)[0]:

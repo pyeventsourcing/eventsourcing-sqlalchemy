@@ -68,8 +68,7 @@ class TestDocs(TestCase):
                         "Restructured text block terminated with markdown format '```'"
                     )
                 elif (
-                    line.startswith(".. code:: python")
-                    or line.strip() == ".."
+                    line.startswith(".. code:: python") or line.strip() == ".."
                     # and "exclude-when-testing" not in last_line
                 ):
                     # Start restructured text code block.
