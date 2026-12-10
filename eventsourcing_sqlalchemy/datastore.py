@@ -142,8 +142,10 @@ class SQLAlchemyDatastore:
         session_maker: Optional[sessionmaker] = None,
         url: Optional[str] = None,
         autoflush: bool = True,
+        schema: str | None = None,
         **engine_kwargs: Any,
     ):
+        self.schema = schema
         self.scoped_session: Optional[scoped_session] = None
         self.is_sqlite_in_memory_db = False
         self.is_sqlite_filedb = False
@@ -283,10 +285,10 @@ class SQLAlchemyDatastore:
 
     @contextmanager
     def get_connection(self) -> Iterator[Connection]:
+        assert self.engine
         try:
-            assert self.engine
-            conn = self.engine.connect()
-            yield conn
+            with self.engine.connect() as conn:
+                yield conn
         except Exception as e:
             try:
                 raise exception_classes[type(e).__name__](str(e)) from e

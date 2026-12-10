@@ -2,11 +2,11 @@
 from __future__ import annotations
 
 import select
-import time
-from threading import Event, Thread
+from threading import Thread
 from typing import Any, Callable, List, Optional, Sequence, Type, cast
 from uuid import UUID
 
+import eventsourcing.persistence
 from eventsourcing.persistence import (
     AggregateRecorder,
     ApplicationRecorder,
@@ -39,10 +39,8 @@ class SQLAlchemyRecorder:
     def __init__(
         self,
         datastore: SQLAlchemyDatastore,
-        schema_name: str | None = None,
     ):
         self.datastore = datastore
-        self.schema_name = schema_name
         self.tables: List[Table] = []
 
     def check_identifier_length(self, table_name: str) -> None:
@@ -67,17 +65,13 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
         datastore: SQLAlchemyDatastore,
         *,
         events_table_name: str,
-        schema_name: str | None = None,
         for_snapshots: bool = False,
     ):
-        super().__init__(
-            datastore,
-            schema_name=schema_name,
-        )
+        super().__init__(datastore)
         self.events_table_name = events_table_name
         record_cls_name = "".join([
             s.capitalize()
-            for s in (schema_name or "").split("_") + events_table_name.rstrip(
+            for s in (datastore.schema or "").split("_") + events_table_name.rstrip(
                 "s"
             ).split("_")
         ])
@@ -90,7 +84,7 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
         self.events_record_cls = self.datastore.define_record_class(
             cls_name=record_cls_name,
             table_name=self.events_table_name,
-            schema_name=self.schema_name,
+            schema_name=self.datastore.schema,
             base_cls=base_cls,
         )
         self.tables.append(self.events_record_cls.__table__)
@@ -125,8 +119,8 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
     def _lock_table(self, session: Session) -> None:
         assert self.datastore.engine is not None
         events_table_name = self.events_table_name
-        if self.schema_name is not None:
-            events_table_name = f"{self.schema_name}.{events_table_name}"
+        if self.datastore.schema is not None:
+            events_table_name = f"{self.datastore.schema}.{events_table_name}"
         if self.datastore.engine.dialect.name == "postgresql":
             # Todo: "SET LOCAL lock_timeout = '{x}s'" like in eventsourcing.postgres?
             session.execute(text(f"LOCK TABLE {events_table_name} IN EXCLUSIVE MODE"))
@@ -192,12 +186,11 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         datastore: SQLAlchemyDatastore,
         *,
         events_table_name: str,
-        schema_name: str | None = None,
     ):
-        super().__init__(
-            datastore, events_table_name=events_table_name, schema_name=schema_name
-        )
+        super().__init__(datastore, events_table_name=events_table_name)
         self.channel_name = self.events_table_name.replace(".", "_")
+        if self.datastore.schema:
+            self.channel_name = self.datastore.schema + "_" + self.channel_name
 
     def insert_events(
         self,
@@ -315,9 +308,7 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         """
         assert self.datastore.engine
         if self.datastore.engine.dialect.name == "postgresql":
-            # Get the raw psycopg connection
-            cursor = session.connection().connection.cursor()
-            cursor.execute(f"NOTIFY {self.channel_name};")
+            session.execute(text(f'NOTIFY "{self.channel_name}"'))  # noqa B907
 
 
 class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecorder]):
@@ -328,69 +319,103 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
         topics: Sequence[str] = (),
     ) -> None:
         assert isinstance(recorder, SQLAlchemyApplicationRecorder)
-        self._is_listening = Event()
-        self._listen_thread = Thread(target=self._listen_to_db)
+        self._sa_conn: Any = None
+        self._driver_conn: Any = None
+        self._listen_thread: Optional[Thread] = None
         super().__init__(recorder=recorder, gt=gt, topics=topics)
+        # Backwards compatibility with eventsourcing < 9.5.6 where
+        # ListenNotifySubscription.__init__() did not call self._listen().
+        if self._listen_thread is None:
+            self._listen()
 
     def __exit__(self, *args: object, **kwargs: Any) -> None:
-        super().__exit__(*args, **kwargs)
-        self._listen_thread.join()
+        try:
+            super().__exit__(*args, **kwargs)
+        finally:
+            if self._listen_thread is not None:
+                self._listen_thread.join()
+            self._close_listen_connection()
+
+    def _close_listen_connection(self) -> None:
+        if self._sa_conn is not None:
+            try:
+                self._sa_conn.close()
+            finally:
+                self._sa_conn = None
+                self._driver_conn = None
 
     def _listen(self) -> None:
-        self._listen_thread.start()
-        self._is_listening.wait()
-        try:
-            self._maybe_raise_thread_error()
-        except Exception:
-            self._listen_thread.join()
-            raise
+        self._try_convert_errors(self._listen_raw_errors)
 
-    def _listen_to_db(self) -> None:
+    def _listen_raw_errors(self) -> None:
+        """Subscribe to PostgreSQL LISTEN channel synchronously BEFORE polling starts,
+        then spawn background thread to wait for notifications.
+        """
         assert self._recorder.datastore.engine
         assert self._recorder.datastore.engine.dialect.name == "postgresql"
-        notification_handler = self.__get_notification_handler()
 
         try:
-            with self._recorder.datastore.get_connection() as sa_conn:
-                sa_conn.execution_options(isolation_level="AUTOCOMMIT")
-                raw_conn = sa_conn.connection
+            sa_conn = self._recorder.datastore.engine.connect().execution_options(
+                isolation_level="AUTOCOMMIT"
+            )
+            self._sa_conn = sa_conn
+            driver_conn = sa_conn.connection.driver_connection
+            assert driver_conn is not None
+            self._driver_conn = driver_conn
 
-                cur = raw_conn.cursor()
-                cur.execute(f"LISTEN {self._recorder.channel_name};")
-                self._is_listening.set()
+            with driver_conn.cursor() as cur:
+                cur.execute(f'LISTEN "{self._recorder.channel_name}";')  # noqa B907
 
-                while not self._has_been_stopped and not self._thread_error:
-                    if select.select([raw_conn], [], [], 0.1)[0]:
-                        notification_handler(raw_conn)
-                    else:
-                        time.sleep(0.1)
+            self._listen_thread = Thread(target=self._loop_on_listen)
+            self._listen_thread.start()
+        except BaseException:
+            self._close_listen_connection()
+            raise
 
-        except BaseException as e:  # noqa: B036
-            if self._thread_error is None:
-                self._thread_error = e
-            self.stop()
-
-    def __get_notification_handler(self) -> Callable[[Any], None]:
+    def _loop_on_listen(self) -> None:
         assert self._recorder.datastore.engine
         driver_name = self._recorder.datastore.engine.dialect.driver
-        handlers = {
-            "psycopg": self.__handle_psycopg_notification,
-            "psycopg2": self.__handle_psycopg2_notification,
-        }
         try:
-            return handlers[driver_name]
-        except KeyError as e:
-            raise NotImplementedError(f"Unsupported driver: {driver_name}") from e
+            if driver_name == "psycopg":
+                self._try_convert_errors(self._loop_on_listen_psycopg)
+            elif driver_name == "psycopg2":
+                self._try_convert_errors(self._loop_on_listen_psycopg2)
+            else:
+                msg = f"Unsupported driver: {driver_name}"
+                raise NotImplementedError(msg)
+        except BaseException as e:  # noqa: B036
+            if not self._has_been_stopped:
+                if self._thread_error is None:
+                    self._thread_error = e
+                self.stop()
+        finally:
+            self._close_listen_connection()
 
-    def __handle_psycopg_notification(self, raw_conn: Any) -> None:
-        next(raw_conn.notifies())
-        self._has_been_notified.set()
+    def _loop_on_listen_psycopg(self) -> None:
+        assert self._driver_conn is not None
+        while not self._has_been_stopped and not self._thread_error:
+            for _ in self._driver_conn.notifies(timeout=0.1):
+                self._has_been_notified.set()
+                if self._has_been_stopped or self._thread_error:
+                    break
 
-    def __handle_psycopg2_notification(self, raw_conn: Any) -> None:
-        raw_conn.poll()
-        if raw_conn.notifies:
-            raw_conn.notifies.pop(0)
-            self._has_been_notified.set()
+    def _loop_on_listen_psycopg2(self) -> None:
+        assert self._driver_conn is not None
+        while not self._has_been_stopped and not self._thread_error:
+            if select.select([self._driver_conn], [], [], 0.1)[0]:
+                self._driver_conn.poll()
+                if self._driver_conn.notifies:
+                    self._driver_conn.notifies.clear()
+                    self._has_been_notified.set()
+
+    def _try_convert_errors(self, f: Callable[[], None]) -> None:
+        try:
+            f()
+        except Exception as e:
+            es_e = getattr(eventsourcing.persistence, e.__class__.__name__, None)
+            if es_e is not None and issubclass(es_e, Exception):
+                raise es_e(str(e)) from e
+            raise
 
 
 class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
@@ -399,7 +424,6 @@ class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
         datastore: SQLAlchemyDatastore,
         *,
         tracking_table_name: str = "notification_tracking",
-        schema_name: str | None = None,
         **kwargs: Any,
     ):
         super().__init__(datastore=datastore, **kwargs)
@@ -407,7 +431,7 @@ class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
         self.tracking_record_cls = self.datastore.define_record_class(
             cls_name="NotificationTrackingRecord",
             table_name=self.tracking_table_name,
-            schema_name=schema_name,
+            schema_name=self.datastore.schema,
             base_cls=datastore.base_notification_tracking_record_cls,
         )
         self.tracking_table: Table = self.tracking_record_cls.__table__
@@ -470,13 +494,11 @@ class SQLAlchemyProcessRecorder(
         *,
         events_table_name: str,
         tracking_table_name: str,
-        schema_name: str | None = None,
     ):
         super().__init__(
             datastore=datastore,
             tracking_table_name=tracking_table_name,
             events_table_name=events_table_name,
-            schema_name=schema_name,
         )
 
     def _insert_events(

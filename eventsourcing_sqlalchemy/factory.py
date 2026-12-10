@@ -39,7 +39,6 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
     def __init__(self, env: Environment):
         super().__init__(env)
 
-        self._schema_name = self.env.get(self.SQLALCHEMY_SCHEMA)
         get_scoped_session_topic = self.env.get(self.SQLALCHEMY_SCOPED_SESSION_TOPIC)
         session: Optional[scoped_session] = None
         if get_scoped_session_topic:
@@ -56,6 +55,8 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
         #         f"{', '.join(self.env.create_keys(self.SQLALCHEMY_URL))!r}"
         #     )
 
+        schema = self.env.get(self.SQLALCHEMY_SCHEMA)
+
         kwargs = {}
 
         creator_topic = self.env.get(self.SQLALCHEMY_CONNECTION_CREATOR_TOPIC)
@@ -63,7 +64,11 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
             kwargs["creator"] = resolve_topic(creator_topic)
 
         self.datastore = self.datastore_class(
-            session=session, url=db_url, autoflush=autoflush, **kwargs
+            session=session,
+            url=db_url,
+            autoflush=autoflush,
+            schema=schema,
+            **kwargs,
         )
 
     def aggregate_recorder(self, purpose: str = "events") -> AggregateRecorder:
@@ -73,7 +78,6 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
         recorder = self.aggregate_recorder_class(
             datastore=self.datastore,
             events_table_name=events_table_name,
-            schema_name=self._schema_name,
             for_snapshots=for_snapshots,
         )
         if self.env_create_table():
@@ -86,7 +90,6 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
         recorder = self.application_recorder_class(
             datastore=self.datastore,
             events_table_name=events_table_name,
-            schema_name=self._schema_name,
         )
         if self.env_create_table() and recorder.datastore.engine is not None:
             recorder.create_table()
@@ -111,7 +114,6 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
         recorder = tracking_recorder_class(
             datastore=self.datastore,
             tracking_table_name=tracking_table_name,
-            schema_name=self._schema_name,
         )
         if self.env_create_table():
             recorder.create_table()
@@ -126,7 +128,6 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
             datastore=self.datastore,
             events_table_name=events_table_name,
             tracking_table_name=tracking_table_name,
-            schema_name=self._schema_name,
         )
         if self.env_create_table():
             recorder.create_table()
