@@ -81,7 +81,7 @@ variable `PERSISTENCE_MODULE` to `'eventsourcing_sqlalchemy'`.
 
 When using this module, you need to set the environment variable `SQLALCHEMY_URL` to an
 SQLAlchemy database URL for your database.
-Please refer to the [SQLAlchemy documentation](https://docs.sqlalchemy.org/en/14/core/engines.html)
+Please refer to the [SQLAlchemy documentation](https://docs.sqlalchemy.org/en/21/core/engines.html)
 for more information about SQLAlchemy Database URLs.
 
 Optionally, you can also configure SQLAlchemy to use a database schema, by setting
@@ -139,7 +139,7 @@ with app.recorder.transaction() as session:
     assert session.autoflush is True
 ```
 
-If you need "autoflush" to be disabled, you can set the environment variable `SQLALCHEMY_NO_AUTOFLUSH`.
+If you need "autoflush" to be disabled, you can set the environment variable `SQLALCHEMY_AUTOFLUSH`.
 
 ```python
 app = Application(env={'SQLALCHEMY_AUTOFLUSH': 'False'})
@@ -199,7 +199,7 @@ engine = create_engine('sqlite:///:memory:')
 
 # Create a scoped_session object.
 session = scoped_session(
-    sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    sessionmaker(autoflush=False, bind=engine)
 )
 
 # Define an adapter for the scoped session.
@@ -266,17 +266,16 @@ called `SQLAlchemy` which has a `session` attribute which is an SQLAlchemy
 ```python
 from flask import Flask
 from flask_sqlalchemy import SQLAlchemy
-try:
-    from sqlalchemy.orm import declarative_base  # type: ignore
-except ImportError:
-    from sqlalchemy.ext.declarative import declarative_base
+from sqlalchemy.orm import DeclarativeBase
 
 # Define a Flask app.
 flask_app = Flask(__name__)
 flask_app.config['SQLALCHEMY_DATABASE_URI'] = 'sqlite:///:memory:'
 
 # Integration between Flask and SQLAlchemy.
-Base = declarative_base()
+class Base(DeclarativeBase):
+    pass
+
 db = SQLAlchemy(flask_app, model_class=Base)
 
 
@@ -343,10 +342,10 @@ class FastapiScopedSession:
 # Construct an event-sourced application within a scoped session.
 with db(commit_on_exit=True):
     # Produce the topic of the scoped session adapter class.
-    scoped_session_adapter_topic = get_topic(FlaskScopedSession)
+    scoped_session_adapter_topic = get_topic(FastapiScopedSession)
     # Construct event-sourced application to use scoped sessions.
     es_app = Application(
-        env={"SQLALCHEMY_SCOPED_SESSION_TOPIC": get_topic(FastapiScopedSession)}
+        env={"SQLALCHEMY_SCOPED_SESSION_TOPIC": scoped_session_adapter_topic}
     )
 
 # Create a new event-sourced aggregate.

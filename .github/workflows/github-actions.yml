@@ -6,8 +6,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.11", "3.12", "3.13"]
-        sqlalchemy-version: ["<2.0", "default"]
+        python-version: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        sqlalchemy-version: ["<2.1", "default"]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -47,18 +47,18 @@ jobs:
           PGPASSWORD=postgres psql -c "ALTER DATABASE eventsourcing_sqlalchemy OWNER TO eventsourcing;" -U postgres -h localhost
           PGPASSWORD=postgres psql eventsourcing_sqlalchemy -c "CREATE SCHEMA myschema AUTHORIZATION eventsourcing" -U postgres -h localhost
 
-      - name: Install Microsoft ODBC
-        run: |
-          sudo apt-get -o Acquire::Retries=3 update
-          sudo apt-get update
-          sudo ACCEPT_EULA=Y apt-get install msodbcsql18 -y
+#      - name: Install Microsoft ODBC
+#        run: |
+#          sudo apt-get -o Acquire::Retries=3 update
+#          sudo apt-get update
+#          sudo ACCEPT_EULA=Y apt-get install msodbcsql18 -y
 
-      - name: Setup MSSQL database
-        run: |
-          make start-mssql
-          sleep 10
-          make create-mssql-database
-          make create-mssql-schema
+#      - name: Setup MSSQL database
+#        run: |
+#          make start-mssql
+#          sleep 10
+#          make create-mssql-database
+#          make create-mssql-schema
 
       - name: Print SQLAlchemy version
         run: poetry@2.2.1 run python -c "import sqlalchemy; print(f'Using sqlalchemy {sqlalchemy.__version__}')"

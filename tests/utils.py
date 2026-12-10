@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import os
 import subprocess
 from pathlib import Path
@@ -9,8 +8,10 @@ BASE_DIR = Path(__file__).parents[1]
 
 
 def drop_mssql_table(table_name: str) -> None:
-    subprocess.run(
-        ["make", "drop-mssql-table", f"name={table_name}"], check=True, cwd=BASE_DIR
+    subprocess.run(  # noqa: S603
+        ["make", "drop-mssql-table", f"name={table_name}"],  # noqa: S607
+        check=True,
+        cwd=BASE_DIR,
     )
 
 
@@ -24,7 +25,7 @@ def drop_pg_tables() -> None:
             meta.drop_all(bind=conn)
 
 
-def pg_close_all_connections(url: str | None = None) -> None:
+def pg_close_all_connections() -> None:
     try:
         url = os.environ["SQLALCHEMY_URL"]
     except KeyError:

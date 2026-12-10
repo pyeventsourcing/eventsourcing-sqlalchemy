@@ -1,58 +1,48 @@
-# -*- coding: utf-8 -*-
-# type: ignore
-from uuid import UUID
+from __future__ import annotations
 
-from sqlalchemy import BigInteger, Column, Index, Integer, LargeBinary, String, Text
+from uuid import UUID  # noqa: TC003
 
-try:
-    from sqlalchemy.orm import declarative_base
-except ImportError:
-    from sqlalchemy.ext.declarative import declarative_base
-
-from sqlalchemy.orm import Mapped
-from sqlalchemy_utils.types.uuid import UUIDType
+from sqlalchemy import BigInteger, Index, Integer, LargeBinary, String, Text, Uuid
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
-class Base:
-    __allow_unmapped__ = True
-
-
-Base = declarative_base(cls=Base)
+class Base(DeclarativeBase):
+    pass
 
 
 class EventRecord(Base):
     __abstract__ = True
-    originator_id: Column[UUID]
-    originator_version: Column[int]
-    topic: Column[str]
-    state: Column[bytes]
+
+    originator_id: Mapped[UUID]
+    originator_version: Mapped[int]
+    topic: Mapped[str]
+    state: Mapped[bytes]
 
 
 class StoredEventRecord(EventRecord):
-    __tablename__ = "stored_events"
     __abstract__ = True
 
     # Notification ID.
-    id: Mapped[int] = Column(
+    id: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer(), "sqlite"),
         primary_key=True,
         autoincrement=True,
     )
 
     # Originator ID (e.g. an entity or aggregate ID).
-    originator_id: Mapped[UUID] = Column(UUIDType(), nullable=False)
+    originator_id: Mapped[UUID] = mapped_column(Uuid(), nullable=False)
 
     # Originator version of item in sequence.
-    originator_version: Mapped[int] = Column(
+    originator_version: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer(), "sqlite"),
         nullable=False,
     )
 
     # Topic of the item (e.g. path to domain event class).
-    topic: Mapped[str] = Column(Text(), nullable=False)
+    topic: Mapped[str] = mapped_column(Text(), nullable=False)
 
     # State of the item (serialized dict, possibly encrypted).
-    state: Mapped[bytes] = Column(LargeBinary(), nullable=False)
+    state: Mapped[bytes] = mapped_column(LargeBinary(), nullable=False)
 
     __table_args__ = (
         Index(
@@ -65,32 +55,32 @@ class StoredEventRecord(EventRecord):
 
 
 class SnapshotRecord(EventRecord):
-    __tablename__ = "snapshots"
     __abstract__ = True
 
     # Originator ID (e.g. an entity or aggregate ID).
-    originator_id = Column(UUIDType(), primary_key=True)
+    originator_id: Mapped[UUID] = mapped_column(Uuid(), primary_key=True)
 
     # Originator version of item in sequence.
-    originator_version = Column(
-        BigInteger().with_variant(Integer(), "sqlite"), primary_key=True
+    originator_version: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        primary_key=True,
     )
 
     # Topic of the item (e.g. path to domain entity class).
-    topic = Column(Text(), nullable=False)
+    topic: Mapped[str] = mapped_column(Text(), nullable=False)
 
     # State of the item (serialized dict, possibly encrypted).
-    state = Column(LargeBinary(), nullable=False)
+    state: Mapped[bytes] = mapped_column(LargeBinary(), nullable=False)
 
 
 class NotificationTrackingRecord(Base):
-    __tablename__ = "notification_tracking"
     __abstract__ = True
 
     # Application name.
-    application_name: Mapped[str] = Column(String(length=32), primary_key=True)
+    application_name: Mapped[str] = mapped_column(String(length=32), primary_key=True)
 
     # Notification ID.
-    notification_id: Mapped[int] = Column(
-        BigInteger().with_variant(Integer(), "sqlite")
+    notification_id: Mapped[int] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"),
+        nullable=False,
     )

@@ -1,6 +1,4 @@
-# -*- coding: utf-8 -*-
 import os
-from typing import Type
 
 from eventsourcing.persistence import (
     AggregateRecorder,
@@ -25,16 +23,16 @@ class TestSQLAlchemyFactory(InfrastructureFactoryTestCase[SQLAlchemyFactory]):
     def test_create_aggregate_recorder(self) -> None:
         super().test_create_aggregate_recorder()
 
-    def expected_factory_class(self) -> Type[SQLAlchemyFactory]:
+    def expected_factory_class(self) -> type[SQLAlchemyFactory]:
         return SQLAlchemyFactory
 
-    def expected_aggregate_recorder_class(self) -> Type[AggregateRecorder]:
+    def expected_aggregate_recorder_class(self) -> type[AggregateRecorder]:
         return SQLAlchemyAggregateRecorder
 
-    def expected_application_recorder_class(self) -> Type[ApplicationRecorder]:
+    def expected_application_recorder_class(self) -> type[ApplicationRecorder]:
         return SQLAlchemyApplicationRecorder
 
-    def expected_process_recorder_class(self) -> Type[ProcessRecorder]:
+    def expected_process_recorder_class(self) -> type[ProcessRecorder]:
         return SQLAlchemyProcessRecorder
 
     def expected_tracking_recorder_class(self) -> type[TrackingRecorder]:

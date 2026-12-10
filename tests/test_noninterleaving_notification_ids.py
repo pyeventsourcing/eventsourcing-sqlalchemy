@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import os
 from unittest import skip
 
@@ -73,10 +72,10 @@ class TestNonInterleavingPostgres(TestNonInterleaving):
 @skip("SQL Server not supported yet")
 class TestNonInterleavingMSSQL(TestNonInterleaving):
     insert_num = 5000
-    sqlalchemy_db_url = URL.create(  # type: ignore[attr-defined]
+    sqlalchemy_db_url = URL.create(
         "mssql+pyodbc",
         username="sa",
-        password="Password1",
+        password="Password1",  # noqa: S106
         host="localhost",
         port=1433,
         database="eventsourcing_sqlalchemy",

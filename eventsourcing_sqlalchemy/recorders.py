@@ -1,10 +1,8 @@
-# -*- coding: utf-8 -*-
 from __future__ import annotations
 
 import select
 from threading import Thread
-from typing import Any, Callable, List, Optional, Sequence, Type, cast
-from uuid import UUID
+from typing import TYPE_CHECKING, Any, cast
 
 import eventsourcing.persistence
 from eventsourcing.persistence import (
@@ -20,15 +18,19 @@ from eventsourcing.persistence import (
     Tracking,
     TrackingRecorder,
 )
-from sqlalchemy import Column, Table, text
-from sqlalchemy.orm import Session
-from typing_extensions import TypeVar
+from sqlalchemy import Engine, Table, text
+from sqlalchemy.orm import Mapped, Session
 
-from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore, Transaction
-from eventsourcing_sqlalchemy.models import (  # type: ignore
+from eventsourcing_sqlalchemy.models import (
     EventRecord,
     StoredEventRecord,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+    from uuid import UUID
+
+    from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore, Transaction
 
 
 class SQLAlchemyRecorder:
@@ -41,21 +43,23 @@ class SQLAlchemyRecorder:
         datastore: SQLAlchemyDatastore,
     ):
         self.datastore = datastore
-        self.tables: List[Table] = []
+        self.tables: list[Table] = []
 
     def check_identifier_length(self, table_name: str) -> None:
         assert self.datastore.engine is not None
-        if self.datastore.engine.dialect.name == "postgresql":
-            if len(table_name) > SQLAlchemyRecorder.POSTGRES_MAX_IDENTIFIER_LEN:
-                msg = f"Identifier too long: {table_name}"
-                raise ProgrammingError(msg)
+        if (
+            self.datastore.engine.dialect.name == "postgresql"
+            and len(table_name) > SQLAlchemyRecorder.POSTGRES_MAX_IDENTIFIER_LEN
+        ):
+            msg = f"Identifier too long: {table_name}"
+            raise ProgrammingError(msg)
 
     def create_table(self) -> None:
         assert self.datastore.engine is not None
         for table in self.tables:
             table.create(self.datastore.engine, checkfirst=True)
 
-    def transaction(self, commit: bool = True) -> Transaction:
+    def transaction(self, *, commit: bool = True) -> Transaction:
         return self.datastore.transaction(commit=commit)
 
 
@@ -76,7 +80,7 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
             ).split("_")
         ])
         if not for_snapshots:
-            base_cls: Type[EventRecord] = self.datastore.base_stored_event_record_cls
+            base_cls: type[EventRecord] = self.datastore.base_stored_event_record_cls
             self._has_autoincrementing_ids = True
         else:
             base_cls = self.datastore.base_snapshot_record_cls
@@ -87,18 +91,18 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
             schema_name=self.datastore.schema,
             base_cls=base_cls,
         )
-        self.tables.append(self.events_record_cls.__table__)
+        self.tables.append(cast(Table, self.events_record_cls.__table__))
 
     def insert_events(
         self, stored_events: Sequence[StoredEvent], **kwargs: Any
-    ) -> Optional[Sequence[int]]:
+    ) -> Sequence[int] | None:
         with self.transaction(commit=True) as session:
             self._insert_stored_events(session, stored_events, **kwargs)
         return None
 
     def _insert_stored_events(
         self, session: Session, stored_events: Sequence[StoredEvent], **kwargs: Any
-    ) -> Optional[Sequence[int]]:
+    ) -> Sequence[int] | None:
         records = [
             self.events_record_cls(
                 originator_id=e.originator_id,
@@ -122,7 +126,7 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
         if self.datastore.schema is not None:
             events_table_name = f"{self.datastore.schema}.{events_table_name}"
         if self.datastore.engine.dialect.name == "postgresql":
-            # Todo: "SET LOCAL lock_timeout = '{x}s'" like in eventsourcing.postgres?
+            # TODO: "SET LOCAL lock_timeout = '{x}s'" like in eventsourcing.postgres?
             session.execute(text(f"LOCK TABLE {events_table_name} IN EXCLUSIVE MODE"))
         elif self.datastore.engine.dialect.name == "mssql":
             pass
@@ -134,25 +138,26 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
             # This gives deadlocks:
             # session.execute(
             #     text(
-            #         f"DECLARE  @HideSelectFromOutput TABLE ( DoNotOutput INT); "  # noqa E702
+            #         f"DECLARE  @HideSelectFromOutput TABLE ( DoNotOutput INT); "
             #         f"INSERT INTO @HideSelectFromOutput "
             #         f"SELECT TOP 1 Id FROM {events_table_name} "
-            #         f"WITH (TABLOCK);"  # noqa E231
+            #         f"WITH (TABLOCK);"
             #     )
             # )
 
     def select_events(
         self,
         originator_id: UUID | str,
-        gt: Optional[int] = None,
-        lte: Optional[int] = None,
+        *,
+        gt: int | None = None,
+        lte: int | None = None,
         desc: bool = False,
-        limit: Optional[int] = None,
-    ) -> List[StoredEvent]:
+        limit: int | None = None,
+    ) -> list[StoredEvent]:
         with self.transaction(commit=False) as session:
             q = session.query(self.events_record_cls)
             q = q.filter(self.events_record_cls.originator_id == originator_id)
-            originator_version: Column[int] = self.events_record_cls.originator_version
+            originator_version: Mapped[int] = self.events_record_cls.originator_version
             if gt is not None:
                 q = q.filter(originator_version > gt)
             if lte is not None:
@@ -161,12 +166,9 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
                 q = q.order_by(originator_version.desc())
             else:
                 q = q.order_by(originator_version)
-            if limit is not None:
-                records = q[0:limit]
-            else:
-                records = list(q)
+            records = q[0:limit] if limit is not None else list(q)
 
-            stored_events = [
+            return [
                 StoredEvent(
                     originator_id=r.originator_id,
                     originator_version=r.originator_version,
@@ -177,7 +179,6 @@ class SQLAlchemyAggregateRecorder(SQLAlchemyRecorder, AggregateRecorder):
                 )
                 for r in records
             ]
-        return stored_events
 
 
 class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationRecorder):
@@ -196,9 +197,9 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         self,
         stored_events: Sequence[StoredEvent],
         *,
-        session: Optional[Session] = None,
+        session: Session | None = None,
         **kwargs: Any,
-    ) -> Optional[Sequence[int]]:
+    ) -> Sequence[int] | None:
         if session is not None:
             assert isinstance(session, Session), type(session)
             self._insert_events(session, stored_events, **kwargs)
@@ -206,10 +207,10 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
                 session, stored_events, **kwargs
             )
         else:
-            with self.transaction(commit=True) as session:
-                self._insert_events(session, stored_events, **kwargs)
+            with self.transaction(commit=True) as tx_session:
+                self._insert_events(tx_session, stored_events, **kwargs)
                 notification_ids = self._insert_stored_events(
-                    session, stored_events, **kwargs
+                    tx_session, stored_events, **kwargs
                 )
         return notification_ids
 
@@ -218,7 +219,7 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         session: Session,
         stored_events: Sequence[StoredEvent],
         **_: Any,
-    ) -> Optional[Sequence[int]]:
+    ) -> Sequence[int] | None:
         pass
 
     def _insert_stored_events(
@@ -245,7 +246,7 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
     def max_notification_id(self) -> int | None:
         try:
             with self.transaction(commit=False) as session:
-                record_class = self.events_record_cls
+                record_class = cast(type[StoredEventRecord], self.events_record_cls)
                 q = session.query(record_class)
                 q = q.order_by(record_class.id.desc())
                 records = q[0:1]
@@ -263,7 +264,7 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         inclusive_of_start: bool = True,
     ) -> list[Notification]:
         with self.transaction(commit=False) as session:
-            record_class = self.events_record_cls
+            record_class = cast(type[StoredEventRecord], self.events_record_cls)
             q = session.query(record_class)
             if start is not None:
                 if inclusive_of_start:
@@ -275,9 +276,9 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
             if topics:
                 q = q.filter(record_class.topic.in_(topics))
             q = q.order_by(record_class.id)  # Make it an index scan
-            q = q[0:limit]
+            records = q[0:limit]
 
-            notifications = [
+            return [
                 Notification(
                     id=r.id,
                     originator_id=r.originator_id,
@@ -287,9 +288,8 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
                         bytes(r.state) if isinstance(r.state, memoryview) else r.state
                     ),
                 )
-                for r in q
+                for r in records
             ]
-        return notifications
 
     def subscribe(
         self, gt: int | None = None, topics: Sequence[str] = ()
@@ -297,10 +297,9 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         assert self.datastore.engine
         if self.datastore.engine.dialect.name == "postgresql":
             return SQLAlchemySubscription(recorder=self, gt=gt, topics=topics)
-        else:
-            msg = "SQLAlchemyApplicationRecorder.subscribe() is not implemented for"
-            msg += f"{self.datastore.engine.dialect}"
-            raise NotImplementedError(msg)
+        msg = "SQLAlchemyApplicationRecorder.subscribe() is not implemented for "
+        msg += f"{self.datastore.engine.dialect}"
+        raise NotImplementedError(msg)
 
     def _notify_channel(self, session: Session) -> None:
         """
@@ -308,7 +307,7 @@ class SQLAlchemyApplicationRecorder(SQLAlchemyAggregateRecorder, ApplicationReco
         """
         assert self.datastore.engine
         if self.datastore.engine.dialect.name == "postgresql":
-            session.execute(text(f'NOTIFY "{self.channel_name}"'))  # noqa B907
+            session.execute(text(f'NOTIFY "{self.channel_name}"'))
 
 
 class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecorder]):
@@ -321,7 +320,7 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
         assert isinstance(recorder, SQLAlchemyApplicationRecorder)
         self._sa_conn: Any = None
         self._driver_conn: Any = None
-        self._listen_thread: Optional[Thread] = None
+        self._listen_thread: Thread | None = None
         super().__init__(recorder=recorder, gt=gt, topics=topics)
         # Backwards compatibility with eventsourcing < 9.5.6 where
         # ListenNotifySubscription.__init__() did not call self._listen().
@@ -343,10 +342,8 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
                 ):
                     try:
                         with self._driver_conn.cursor() as cur:
-                            cur.execute(
-                                f'UNLISTEN "{self._recorder.channel_name}";'  # noqa B907
-                            )
-                    except Exception:
+                            cur.execute(f'UNLISTEN "{self._recorder.channel_name}";')
+                    except Exception:  # noqa: S110
                         pass
                 self._sa_conn.close()
             finally:
@@ -360,20 +357,19 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
         """Subscribe to PostgreSQL LISTEN channel synchronously BEFORE polling starts,
         then spawn background thread to wait for notifications.
         """
-        assert self._recorder.datastore.engine
-        assert self._recorder.datastore.engine.dialect.name == "postgresql"
+        engine = self._recorder.datastore.engine
+        assert engine and isinstance(engine, Engine)
+        assert engine.dialect.name == "postgresql"
 
         try:
-            sa_conn = self._recorder.datastore.engine.connect().execution_options(
-                isolation_level="AUTOCOMMIT"
-            )
+            sa_conn = engine.connect().execution_options(isolation_level="AUTOCOMMIT")
             self._sa_conn = sa_conn
             driver_conn = sa_conn.connection.driver_connection
             assert driver_conn is not None
             self._driver_conn = driver_conn
 
             with driver_conn.cursor() as cur:
-                cur.execute(f'LISTEN "{self._recorder.channel_name}";')  # noqa B907
+                cur.execute(f'LISTEN "{self._recorder.channel_name}";')
 
             self._listen_thread = Thread(target=self._loop_on_listen)
             self._listen_thread.start()
@@ -391,8 +387,8 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
                 self._try_convert_errors(self._loop_on_listen_psycopg2)
             else:
                 msg = f"Unsupported driver: {driver_name}"
-                raise NotImplementedError(msg)
-        except BaseException as e:  # noqa: B036
+                raise NotImplementedError(msg)  # noqa: TRY301
+        except BaseException as e:
             if not self._has_been_stopped:
                 if self._thread_error is None:
                     self._thread_error = e
@@ -447,7 +443,7 @@ class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
             schema_name=self.datastore.schema,
             base_cls=datastore.base_notification_tracking_record_cls,
         )
-        self.tracking_table: Table = self.tracking_record_cls.__table__
+        self.tracking_table = cast(Table, self.tracking_record_cls.__table__)
 
     def create_table(self) -> None:
         super().create_table()
@@ -470,11 +466,10 @@ class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
             self._insert_tracking(session=session, tracking=tracking)
 
     def _insert_tracking(self, session: Session, tracking: Tracking) -> None:
-        if tracking is not None:
-            if self.has_tracking_id(
-                tracking.application_name, tracking.notification_id
-            ):
-                raise IntegrityError
+        if tracking is not None and self.has_tracking_id(
+            tracking.application_name, tracking.notification_id
+        ):
+            raise IntegrityError
 
         existing = (
             session.query(self.tracking_record_cls)
@@ -489,13 +484,6 @@ class SQLAlchemyTrackingRecorder(SQLAlchemyRecorder, TrackingRecorder):
                 notification_id=tracking.notification_id,
             )
             session.add(record)
-
-
-TSQLAlchemyTrackingRecorder = TypeVar(
-    "TSQLAlchemyTrackingRecorder",
-    bound=SQLAlchemyTrackingRecorder,
-    default=SQLAlchemyTrackingRecorder,
-)
 
 
 class SQLAlchemyProcessRecorder(
@@ -517,7 +505,7 @@ class SQLAlchemyProcessRecorder(
     def _insert_events(
         self, session: Session, stored_events: Sequence[StoredEvent], **kwargs: Any
     ) -> None:
-        tracking: Optional[Tracking] = kwargs.get("tracking", None)
+        tracking: Tracking | None = kwargs.get("tracking")
         if tracking is not None:
             self._insert_tracking(session, tracking)
         super()._insert_events(session=session, stored_events=stored_events, **kwargs)

@@ -1,1 +1,3 @@
-from .factory import SQLAlchemyFactory  # noqa
+from .factory import SQLAlchemyFactory
+
+__all__ = ["SQLAlchemyFactory"]

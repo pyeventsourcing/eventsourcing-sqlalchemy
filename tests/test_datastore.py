@@ -1,7 +1,6 @@
-# -*- coding: utf-8 -*-
 from unittest import TestCase
 
-from sqlalchemy.future import create_engine
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore

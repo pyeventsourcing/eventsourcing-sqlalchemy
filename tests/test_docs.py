@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+import contextlib
 import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -22,10 +22,8 @@ class TestDocs(TestCase):
             "SQLALCHEMY_CONNECTION_CREATOR_TOPIC",
         ]
         for key in keys:
-            try:
+            with contextlib.suppress(KeyError):
                 del os.environ[key]
-            except KeyError:
-                pass
 
     def test_readme(self) -> None:
         path = BASE_DIR / "README.md"
@@ -33,7 +31,7 @@ class TestDocs(TestCase):
             self.fail(f"README file not found: {path}")
         self.check_code_snippets_in_file(path)
 
-    def check_code_snippets_in_file(self, doc_path: Path) -> None:  # noqa: C901
+    def check_code_snippets_in_file(self, doc_path: Path) -> None:
         lines = []
         num_code_lines = 0
         num_code_lines_in_block = 0
@@ -42,7 +40,7 @@ class TestDocs(TestCase):
         is_rst = False
         last_line = ""
         is_literalinclude = False
-        with open(doc_path) as doc_file:
+        with Path.open(doc_path) as doc_file:
             for line_index, orig_line in enumerate(doc_file):
                 line = orig_line.strip("\n")
                 if line.startswith("```python"):
@@ -106,14 +104,13 @@ class TestDocs(TestCase):
                     line = ""
                 elif is_code:
                     # Process line in code block.
-                    if is_rst:
+                    if is_rst:  # noqa: SIM102
                         # Restructured code block normally indented with four spaces.
                         if len(line.strip()):
                             if not line.startswith("    "):
                                 self.fail(
-                                    "Code line needs 4-char indent: {}: {}".format(
-                                        repr(line), doc_path
-                                    )
+                                    f"Code line needs 4-char indent:"
+                                    f" {line!r}: {doc_path}"
                                 )
                             # Strip four chars of indentation.
                             line = line[4:]
@@ -131,39 +128,40 @@ class TestDocs(TestCase):
                 lines.append(line)
                 last_line = orig_line
 
-        print("{} lines of code in {}".format(num_code_lines, doc_path))
+        print(f"{num_code_lines} lines of code in {doc_path}")
 
         # Write the code into a temp file.
-        tempfile = NamedTemporaryFile("w+")
-        source = "\n".join(lines) + "\n"
-        tempfile.writelines(source)
-        tempfile.flush()
+        with NamedTemporaryFile("w+") as tempfile:
+            source = "\n".join(lines) + "\n"
+            tempfile.writelines(source)
+            tempfile.flush()
 
-        exec(
-            compile(source=source, filename=doc_path, mode="exec"), globals(), globals()
-        )
-        return
+            exec(  # noqa: S102
+                compile(source=source, filename=doc_path, mode="exec"),
+                globals(),
+                globals(),
+            )
 
-        # # Run the code and catch errors.
-        # p = Popen(
-        #     [sys.executable, temp_path],
-        #     stdout=PIPE,
-        #     stderr=PIPE,
-        #     env={"PYTHONPATH": BASE_DIR},
-        # )
-        # outb, errb = p.communicate()
-        # out = outb.decode("utf8")
-        # err = errb.decode("utf8")
-        # out = out.replace(temp_path, str(doc_path))
-        # err = err.replace(temp_path, str(doc_path))
-        # exit_status = p.wait()
-        #
-        # print(out)
-        # print(err)
-        #
-        # # Check for errors running the code.
-        # if exit_status:
-        #     self.fail(out + err)
-        #
-        # # Close (deletes) the tempfile.
-        # tempfile.close()
+            # # Run the code and catch errors.
+            # p = Popen(
+            #     [sys.executable, temp_path],
+            #     stdout=PIPE,
+            #     stderr=PIPE,
+            #     env={"PYTHONPATH": BASE_DIR},
+            # )
+            # outb, errb = p.communicate()
+            # out = outb.decode("utf8")
+            # err = errb.decode("utf8")
+            # out = out.replace(temp_path, str(doc_path))
+            # err = err.replace(temp_path, str(doc_path))
+            # exit_status = p.wait()
+            #
+            # print(out)
+            # print(err)
+            #
+            # # Check for errors running the code.
+            # if exit_status:
+            #     self.fail(out + err)
+            #
+            # # Close (deletes) the tempfile.
+            # tempfile.close()

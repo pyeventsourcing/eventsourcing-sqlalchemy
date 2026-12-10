@@ -1,5 +1,3 @@
-# -*- coding: utf-8 -*-
-
 from __future__ import annotations
 
 import multiprocessing
@@ -91,7 +89,7 @@ class TestEventSourcedProjectionWithSQLAlchemy(EventSourcedProjectionTestCase):
             def thread_target() -> None:
                 try:
                     runner.run_forever(timeout=5)
-                except BaseException as e:  # noqa: B036
+                except BaseException as e:
                     errors.append(e)
 
             run_forever_thread = Thread(target=thread_target)
@@ -119,7 +117,7 @@ class TestEventSourcedProjectionWithSQLAlchemy(EventSourcedProjectionTestCase):
             ) as runner:
                 try:
                     runner.run_forever(timeout=5)
-                except BaseException as e:  # noqa: B036
+                except BaseException as e:
                     errors.append(e)
 
         projection_thread = Thread(target=thread_target)
@@ -152,7 +150,7 @@ class TestEventSourcedProjectionWithSQLAlchemy(EventSourcedProjectionTestCase):
             ) as runner:
                 projection_started.set()
                 runner.run_forever(timeout=5)
-        except BaseException:  # noqa: B036
+        except BaseException:
             projection_errored.set()
             raise
         finally:
@@ -179,7 +177,7 @@ class TestEventSourcedProjectionWithSQLAlchemy(EventSourcedProjectionTestCase):
             try:
                 super().run()
                 self._child_conn.send((None, None))
-            except BaseException as e:  # noqa: B036
+            except BaseException as e:
                 tb = traceback.format_exc()
                 self._child_conn.send((e, tb))
 

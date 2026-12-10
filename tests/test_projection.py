@@ -1,53 +1,39 @@
-# -*- coding: utf-8 -*-
-# type: ignore
 from __future__ import annotations
 
-from typing import Any
-from unittest import skipIf
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
-import sqlalchemy
-from eventsourcing.persistence import (
-    Tracking,
-)
 from eventsourcing.tests.projection import (
     AggregateEventCountersProjectionTestCase,
-    EventCountersInterface,
+    EventCountersView,
     EventCountersViewTestCase,
 )
 from eventsourcing.utils import Environment
-from sqlalchemy import BigInteger, Column, Integer, String
+from sqlalchemy import BigInteger, Integer, String
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from tests.utils import drop_pg_tables
-
-try:
-    from sqlalchemy.orm import declarative_base
-except ImportError:
-    from sqlalchemy.ext.declarative import declarative_base
-
-from sqlalchemy.orm import Mapped
-
-from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore
 from eventsourcing_sqlalchemy.factory import SQLAlchemyFactory
 from eventsourcing_sqlalchemy.recorders import SQLAlchemyTrackingRecorder
+from tests.utils import drop_pg_tables
+
+if TYPE_CHECKING:
+    from eventsourcing.persistence import Tracking
+
+    from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore
 
 
-class Base:
-    __allow_unmapped__ = True
-
-
-Base = declarative_base(cls=Base)
+class Base(DeclarativeBase):
+    pass
 
 
 class Counters(Base):
     __tablename__ = "counters_projection"
-    counter_name: Mapped[str] = Column(String, primary_key=True)
-    counter: Mapped[int] = Column(
+    counter_name: Mapped[str] = mapped_column(String, primary_key=True)
+    counter: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer(), "sqlite"),
-        autoincrement=True,
     )
 
 
-class SQLAlchemyEventCounters(SQLAlchemyTrackingRecorder, EventCountersInterface):
+class SQLAlchemyEventCounters(SQLAlchemyTrackingRecorder, EventCountersView):
     _created_event_counter_name = "CREATED_EVENTS"
     _subsequent_event_counter_name = "SUBSEQUENT_EVENTS"
 
@@ -90,7 +76,6 @@ class SQLAlchemyEventCounters(SQLAlchemyTrackingRecorder, EventCountersInterface
                 session.add(Counters(counter_name=name, counter=1))
 
 
-@skipIf(sqlalchemy.__version__[0] == "1", "No psycopg/psycopg3 in SQLAlchemy v1.x")
 class TestSQLAlchemyEventCountersViewWithPsycopg(EventCountersViewTestCase):
     def setUp(self) -> None:
         drop_pg_tables()
@@ -112,8 +97,10 @@ class TestSQLAlchemyEventCountersViewWithPsycopg(EventCountersViewTestCase):
         drop_pg_tables()
         super().tearDown()
 
-    def construct_event_counters_view(self) -> EventCountersInterface:
-        return self.factory.tracking_recorder(SQLAlchemyEventCounters)
+    def construct_event_counters_view(self) -> EventCountersView:
+        return cast(
+            EventCountersView, self.factory.tracking_recorder(SQLAlchemyEventCounters)
+        )
 
 
 class TestSQLAlchemyEventCountersViewWithPsycopg2(EventCountersViewTestCase):
@@ -138,16 +125,17 @@ class TestSQLAlchemyEventCountersViewWithPsycopg2(EventCountersViewTestCase):
         drop_pg_tables()
         super().tearDown()
 
-    def construct_event_counters_view(self) -> EventCountersInterface:
-        return self.factory.tracking_recorder(SQLAlchemyEventCounters)
+    def construct_event_counters_view(self) -> EventCountersView:
+        return cast(
+            EventCountersView, self.factory.tracking_recorder(SQLAlchemyEventCounters)
+        )
 
 
-@skipIf(sqlalchemy.__version__[0] == "1", "No psycopg/psycopg3 in SQLAlchemy v1.x")
 class TestAggregateEventCountersProjectionWithPsycopg(
     AggregateEventCountersProjectionTestCase
 ):
-    view_class: type[EventCountersInterface] = SQLAlchemyEventCounters
-    env: dict[str, str] = {
+    view_class: type[EventCountersView] = SQLAlchemyEventCounters
+    env: ClassVar[dict[str, str]] = {
         "PERSISTENCE_MODULE": "eventsourcing_sqlalchemy",
         "SQLALCHEMY_URL": (
             "postgresql+psycopg://eventsourcing:eventsourcing@localhost:5432/eventsourcing_sqlalchemy"
@@ -166,8 +154,8 @@ class TestAggregateEventCountersProjectionWithPsycopg(
 class TestAggregateEventCountersProjectionWithPsycopg2(
     AggregateEventCountersProjectionTestCase
 ):
-    view_class: type[EventCountersInterface] = SQLAlchemyEventCounters
-    env: dict[str, str] = {
+    view_class: type[EventCountersView] = SQLAlchemyEventCounters
+    env: ClassVar[dict[str, str]] = {
         "PERSISTENCE_MODULE": "eventsourcing_sqlalchemy",
         "SQLALCHEMY_URL": (
             "postgresql+psycopg2://eventsourcing:eventsourcing@localhost:5432/eventsourcing_sqlalchemy"

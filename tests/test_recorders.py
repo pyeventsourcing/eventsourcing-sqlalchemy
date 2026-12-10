@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 from threading import Semaphore
 from uuid import uuid4
 
@@ -17,7 +16,7 @@ from eventsourcing.tests.persistence import (
     TrackingRecorderTestCase,
     tmpfile_uris,
 )
-from sqlalchemy.future import create_engine
+from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from eventsourcing_sqlalchemy.datastore import SQLAlchemyDatastore
@@ -41,7 +40,7 @@ class TestSQLAlchemyAggregateRecorder(AggregateRecorderTestCase):
         return recorder
 
     def test_insert_and_select(self) -> None:
-        super(TestSQLAlchemyAggregateRecorder, self).test_insert_and_select()
+        super().test_insert_and_select()
 
 
 class TestSQLAlchemyAggregateRecorderWithExternalSession(AggregateRecorderTestCase):
@@ -57,9 +56,7 @@ class TestSQLAlchemyAggregateRecorderWithExternalSession(AggregateRecorderTestCa
         return recorder
 
     def test_insert_and_select(self) -> None:
-        super(
-            TestSQLAlchemyAggregateRecorderWithExternalSession, self
-        ).test_insert_and_select()
+        super().test_insert_and_select()
 
 
 class TestSQLAlchemySnapshotRecorder(AggregateRecorderTestCase):

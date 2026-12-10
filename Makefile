@@ -64,42 +64,35 @@ docker-ps:
 #migrations:
 #	$(POETRY) run django-admin makemigrations
 
-.PHONY: lint-bandit
-lint-bandit:
-	$(POETRY) run bandit --ini .bandit --recursive
+.PHONY: fmt
+fmt:  fmt-black fmt-ruff
 
-.PHONY: lint-black
-lint-black:
-	$(POETRY) run black --check --diff .
+.PHONY: fmt-ruff
+fmt-ruff:
+	$(POETRY) run ruff check --fix eventsourcing_sqlalchemy tests
 
-.PHONY: lint-flake8
-lint-flake8:
-	$(POETRY) run flake8
-
-.PHONY: lint-isort
-lint-isort:
-	$(POETRY) run isort --check-only --diff .
-
-.PHONY: lint-mypy
-lint-mypy:
-	$(POETRY) run mypy
-
-.PHONY: lint-python
-lint-python: lint-black lint-flake8 lint-isort lint-mypy
-
-.PHONY: lint
-lint: lint-python
+.PHONY: fmt-ruff-unsafe
+fmt-ruff-unsafe:
+	$(POETRY) run ruff --fix --unsafe-fixes eventsourcing_sqlalchemy
 
 .PHONY: fmt-black
 fmt-black:
-	$(POETRY) run black .
+	$(POETRY) run black eventsourcing_sqlalchemy tests
 
-.PHONY: fmt-isort
-fmt-isort:
-	$(POETRY) run isort .
+.PHONY: lint
+lint: lint-black lint-ruff lint-mypy
 
-.PHONY: fmt
-fmt: fmt-black fmt-isort
+.PHONY: lint-black
+lint-black:
+	$(POETRY) run black --check --diff eventsourcing_sqlalchemy tests
+
+.PHONY: lint-ruff
+lint-ruff:
+	$(POETRY) run ruff check eventsourcing_sqlalchemy tests
+
+.PHONY: lint-mypy
+lint-mypy:
+	$(POETRY) run mypy eventsourcing_sqlalchemy tests
 
 .PHONY: test
 test:

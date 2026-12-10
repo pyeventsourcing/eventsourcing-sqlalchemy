@@ -1,65 +1,68 @@
-[tool.poetry]
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[project]
 name = "eventsourcing-sqlalchemy"
-version = "1.0.2"
+version = "1.1.0"
 description = "Python package for eventsourcing with SQLAlchemy."
-authors = [
-    "John Bywater <john.bywater@appropriatesoftware.net>",
-]
 license = "BSD 3-Clause"
+readme = "README.md"
+requires-python = ">=3.11.0"
+authors = [
+    { "name" = "John Bywater", "email" = "john.bywater@appropriatesoftware.net" },
+]
 classifiers = [
 #    "Development Status :: 4 - Beta",
     "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Developers",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
     "License :: OSI Approved :: BSD License",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Python",
 ]
-readme = "README.md"
-homepage = "https://eventsourcing.readthedocs.io/"
+keywords=[
+    "event sourcing",
+    "event store",
+    "sqlalchemy",
+]
+dependencies = [
+    "sqlalchemy>=2.0",
+    "eventsourcing>=9.5.3, <10.0",
+    "pyrefly (>=0.60.0)",
+]
+[project.urls]
 repository = "https://github.com/pyeventsourcing/eventsourcing-sqlalchemy"
+homepage = "https://github.com/pyeventsourcing/eventsourcing"
+documentation = "https://eventsourcing.readthedocs.io/"
+
+[tool.poetry]
 include = ["eventsourcing_sqlalchemy/py.typed"]
 
-[tool.poetry.dependencies]
-python = "^3.11.0"
-#eventsourcing = { path = "../eventsourcing/", extras = ["crypto"] }
-#eventsourcing = { path = "../eventsourcing/", extras = ["crypto"], develop = true }
-#eventsourcing = { git = "https://github.com/pyeventsourcing/eventsourcing.git", branch = "main", extras = ["crypto"]}
-SQLAlchemy-Utils = ">=0.38.2"
-eventsourcing = "^9.5.9, <10.0"
-sqlalchemy = ">=1.4.26, <2.1"
-
 [tool.poetry.group.dev.dependencies]
-bandit = "*"
 black = { version = "*", allow-prereleases = true }
-flake8 = "*"
-flake8-broken-line = "*"
-flake8-bugbear = "*"
-flake8-coding = "*"
-flake8-isort = "*"
-flake8-tidy-imports = "*"
-isort = "*"
-msgspec = "*"
+coverage = "*"
 mypy = "*"
-pre-commit = "*"
-pre-commit-hooks = "*"
-eventsourcing = { version = "^9.5.3", extras = ["crypto"] }
+ruff = "*"
+msgspec = "*"
+eventsourcing = { version = ">=9.5.3, <10.0", extras = ["crypto"] }
 psycopg = { version = "*", extras = ["binary", "pool"] }
 psycopg2-binary = "*"
 pytest = "*"
 pytest-cov = "*"
-sqlalchemy-stubs = "*"
 cloud-sql-python-connector = { version = "*", extras=["pg8000"]}
 #aiohttp = "3.9.0b0"  # Remove this when 3.9 is released (added 22/10/2023).
 fastapi_sqlalchemy = "*"
 fastapi = "*"
 flask_sqlalchemy = "*"
 pyodbc = "*"
-
-[build-system]
-requires = ["poetry-core>=1.0.0"]
-build-backend = "poetry.core.masonry.api"
 
 [tool.black]
 line-length = 88
@@ -109,8 +112,96 @@ exclude_lines = [
 ignore_errors = true
 precision = 2
 
-[tool.isort]
-combine_as_imports = true
-profile = "black"
-sections = "FUTURE,STDLIB,THIRDPARTY,FIRSTPARTY,LOCALFOLDER"
-skip = ".eggs,.pip-cache,.poetry,venv,.venv,dist"
+[tool.ruff]
+# Same as Black.
+line-length = 88
+#indent-width = 4
+
+# Assume Python 3.12
+target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "ALL",
+]
+ignore = [
+    "ANN204",  # Missing return type annotation for special method `__init__`
+    "ANN401",  # Dynamically typed expressions (typing.Any) are disallowed
+    "D",  # Todo: Actually do docstrings...
+    "PT",  # Pytest linting.
+    "ERA",  # Commented out code.
+    "COM812",  # Trailing comma missing
+    "ISC001",  # Implicit string concatenation (conflicts with formatter)
+    "FIX",  # Line contains TODO, consider resolving the issue
+    "ARG002",  # Unused method argument
+    "BLE",  # Do not catch blind exception
+    "C901",  # is too complex
+    "TD002",  # Missing author in TODO
+    "TD003",  # Missing issue line for this TODO
+    "TC006",  # Add quotes to type expression in `typing.cast()`
+    "PLR0915",  # Too many statements
+    "PLR0912", # Too many branches
+    "S101", # Use of `assert` detected
+    "PLR2004", # Magic value used in comparison
+    "CPY001",
+
+]
+
+# Allow fix for all enabled rules (when `--fix`) is provided.
+fixable = ["ALL"]
+unfixable = []
+
+# Allow unused variables when underscore-prefixed.
+dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
+
+[tool.ruff.lint.isort]
+combine-as-imports = true
+
+[tool.ruff.lint.per-file-ignores]
+"*tests/*" = [
+    "D",
+    "T201",  # `print` found
+    "SLF",  # private member access
+]
+"*/sqlite.py" = [
+    "S608",  # Possible SQL injection vector through string-based query construction
+]
+"examples/shopstandard/domain.py" = [
+    "A002",
+]
+
+[tool.ruff.lint.flake8-type-checking]
+runtime-evaluated-base-classes = ["pydantic.BaseModel"]
+
+[tool.ruff.format]
+# Like Black, use double quotes for strings.
+quote-style = "double"
+
+# Like Black, indent with spaces, rather than tabs.
+indent-style = "space"
+
+# Like Black, respect magic trailing commas.
+skip-magic-trailing-comma = false
+
+# Like Black, automatically detect the appropriate line ending.
+line-ending = "auto"
+
+# Enable auto-formatting of code examples in docstrings. Markdown,
+# reStructuredText code/literal blocks and doctests are all supported.
+#
+# This is currently disabled by default, but it is planned for this
+# to be opt-out in the future.
+#docstring-code-format = false
+
+# Set the line length limit used when formatting code snippets in
+# docstrings.
+#
+# This only has an effect when the `docstring-code-format` setting is
+# enabled.
+#docstring-code-line-length = "dynamic"
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.pylint]
+max-args = 10

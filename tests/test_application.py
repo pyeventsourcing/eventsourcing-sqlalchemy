@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 import os
 from unittest import TestCase, skip
 from uuid import UUID
@@ -9,20 +8,14 @@ from eventsourcing.tests.application import ExampleApplicationTestCase
 from eventsourcing.utils import clear_topic_cache, get_topic
 from fastapi_sqlalchemy import DBSessionMiddleware
 from sqlalchemy.engine.url import URL
-from sqlalchemy.orm import scoped_session
+from sqlalchemy.orm import DeclarativeBase, Session, scoped_session
 
 from eventsourcing_sqlalchemy.factory import SQLAlchemyFactory
+from eventsourcing_sqlalchemy.recorders import SQLAlchemyApplicationRecorder
 from tests.utils import drop_mssql_table, drop_pg_tables
 
-try:
-    from sqlalchemy.orm import declarative_base  # type: ignore
-except ImportError:
-    from sqlalchemy.ext.declarative import declarative_base
 
-from eventsourcing_sqlalchemy.recorders import SQLAlchemyApplicationRecorder
-
-
-class ScopedSessionAdapter(scoped_session):
+class ScopedSessionAdapter(scoped_session[Session]):
     def __init__(self) -> None:
         pass
 
@@ -105,14 +98,12 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
         del os.environ["SQLALCHEMY_URL"]
 
         # Define application to use scoped sessions (e.g. like a Web application).
-        from sqlalchemy import create_engine
-        from sqlalchemy.orm import sessionmaker
+        from sqlalchemy import create_engine  # noqa: PLC0415
+        from sqlalchemy.orm import sessionmaker  # noqa: PLC0415
 
         engine = create_engine(self.sqlalchemy_database_url)
 
-        session = scoped_session(
-            sessionmaker(autocommit=False, autoflush=False, bind=engine)
-        )
+        session = scoped_session(sessionmaker(autoflush=False, bind=engine))
 
         class MyScopedSession(ScopedSessionAdapter):
             def __getattribute__(self, item: str) -> None:
@@ -160,13 +151,15 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
 
         del os.environ["SQLALCHEMY_URL"]
 
-        from flask import Flask
-        from flask_sqlalchemy import SQLAlchemy
+        from flask import Flask  # noqa: PLC0415
+        from flask_sqlalchemy import SQLAlchemy  # noqa: PLC0415
 
         flask_app = Flask(__name__)
         flask_app.config["SQLALCHEMY_DATABASE_URI"] = self.sqlalchemy_database_url
 
-        Base = declarative_base()
+        class Base(DeclarativeBase):
+            pass
+
         db = SQLAlchemy(flask_app, model_class=Base)
 
         class FlaskScopedSession(ScopedSessionAdapter):
@@ -201,8 +194,8 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
 
         del os.environ["SQLALCHEMY_URL"]
 
-        from fastapi import FastAPI
-        from fastapi_sqlalchemy import db
+        from fastapi import FastAPI  # noqa: PLC0415
+        from fastapi_sqlalchemy import db  # noqa: PLC0415
 
         fastapi_app = FastAPI()
 
@@ -237,13 +230,13 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
             es_app.save(aggregate)
             es_app.repository.get(aggregate.id)
 
-        with db():
-            with self.assertRaises(AggregateNotFoundError):
-                es_app.repository.get(aggregate.id)
+        with db(), self.assertRaises(AggregateNotFoundError):
+            es_app.repository.get(aggregate.id)
 
     #
     # def test_tornado_sqlalchemy(self) -> None:  # 3% popularity
-    #     tornado_sqlalchemy.SessionMixin.session  #  <- this just calls an SQLA sessionmaker
+    #     # this just calls an SQLA sessionmaker
+    #     tornado_sqlalchemy.SessionMixin.session
     #
     # def test_web2py_sqlalchemy(self) -> None:  # 3% popularity
     #
@@ -318,17 +311,18 @@ class TestWithMSSQL(TestApplicationWithSQLAlchemy):
     SELECT convert(varchar(max),state) FROM bankaccounts_events;
     GO
 
-    docker exec -it sql2022 "/opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -P Password1" -No
+    docker exec -it sql2022 "/opt/mssql-tools18/bin/sqlcmd -S localhost \
+    -U sa -P Password1" -No
 
     -q "SELECT * FROM AdventureWorks2022.Person.Person"
 
 
     """
 
-    sqlalchemy_database_url = URL.create(  # type: ignore[attr-defined]
+    sqlalchemy_database_url = URL.create(
         "mssql+pyodbc",
         username="sa",
-        password="Password1",
+        password="Password1",  # noqa: S106
         host="localhost",
         port=1433,
         database="eventsourcing_sqlalchemy",
@@ -374,11 +368,11 @@ class TestWithMSSQLSchema(TestWithMSSQL):
 
 class TestWithConnectionCreatorTopic(TestCase):
     def test(self) -> None:
-        class MyCreatorException(Exception):
+        class MyCreatorError(Exception):
             pass
 
         def creator() -> None:
-            raise MyCreatorException()
+            raise MyCreatorError
 
         creator_topic = get_topic(creator)
 
@@ -390,7 +384,7 @@ class TestWithConnectionCreatorTopic(TestCase):
             ),
             "SQLALCHEMY_CONNECTION_CREATOR_TOPIC": creator_topic,
         }
-        with self.assertRaises(MyCreatorException):
+        with self.assertRaises(MyCreatorError):
             Application(env=env)
 
 
