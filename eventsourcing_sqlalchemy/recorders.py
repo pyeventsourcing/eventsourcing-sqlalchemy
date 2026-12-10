@@ -334,11 +334,20 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
         finally:
             if self._listen_thread is not None:
                 self._listen_thread.join()
-            self._close_listen_connection()
 
     def _close_listen_connection(self) -> None:
         if self._sa_conn is not None:
             try:
+                if self._driver_conn is not None and not getattr(
+                    self._driver_conn, "closed", False
+                ):
+                    try:
+                        with self._driver_conn.cursor() as cur:
+                            cur.execute(
+                                f'UNLISTEN "{self._recorder.channel_name}";'  # noqa B907
+                            )
+                    except Exception:
+                        pass
                 self._sa_conn.close()
             finally:
                 self._sa_conn = None
@@ -413,7 +422,11 @@ class SQLAlchemySubscription(ListenNotifySubscription[SQLAlchemyApplicationRecor
             f()
         except Exception as e:
             es_e = getattr(eventsourcing.persistence, e.__class__.__name__, None)
-            if es_e is not None and issubclass(es_e, Exception):
+            if (
+                es_e is not None
+                and issubclass(es_e, Exception)
+                and not isinstance(e, es_e)
+            ):
                 raise es_e(str(e)) from e
             raise
 
