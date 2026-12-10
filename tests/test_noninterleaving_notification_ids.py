@@ -20,6 +20,9 @@ class TestNonInterleaving(NonInterleavingNotificationIDsBaseCase):
         super().setUp()
         self.datastore = SQLAlchemyDatastore(url=self.sqlalchemy_db_url)
 
+    def tearDown(self) -> None:
+        self.datastore.close()
+
     def create_recorder(self) -> ApplicationRecorder:
         recorder = SQLAlchemyApplicationRecorder(
             datastore=self.datastore, events_table_name="stored_events"

@@ -32,6 +32,9 @@ class TestSQLAlchemyAggregateRecorder(AggregateRecorderTestCase):
     def setUp(self) -> None:
         self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:")
 
+    def tearDown(self) -> None:
+        self.datastore.close()
+
     def create_recorder(self) -> AggregateRecorder:
         recorder = SQLAlchemyAggregateRecorder(
             datastore=self.datastore, events_table_name="stored_events"
@@ -48,6 +51,9 @@ class TestSQLAlchemyAggregateRecorderWithExternalSession(AggregateRecorderTestCa
         session_maker = sessionmaker(bind=create_engine(url="sqlite:///:memory:"))
         self.datastore = SQLAlchemyDatastore(session_maker=session_maker)
 
+    def tearDown(self) -> None:
+        self.datastore.close()
+
     def create_recorder(self) -> AggregateRecorder:
         recorder = SQLAlchemyAggregateRecorder(
             datastore=self.datastore, events_table_name="stored_events"
@@ -63,6 +69,9 @@ class TestSQLAlchemySnapshotRecorder(AggregateRecorderTestCase):
     def setUp(self) -> None:
         self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:")
 
+    def tearDown(self) -> None:
+        self.datastore.close()
+
     def create_recorder(self) -> AggregateRecorder:
         recorder = SQLAlchemyAggregateRecorder(
             datastore=self.datastore, events_table_name="snapshots", for_snapshots=True
@@ -73,7 +82,10 @@ class TestSQLAlchemySnapshotRecorder(AggregateRecorderTestCase):
 
 class TestSQLAlchemyApplicationRecorder(ApplicationRecorderTestCase):
     def setUp(self) -> None:
-        self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:?cache=shared")
+        self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:")
+
+    def tearDown(self) -> None:
+        self.datastore.close()
 
     def create_recorder(self) -> ApplicationRecorder:
         recorder = SQLAlchemyApplicationRecorder(
@@ -99,6 +111,7 @@ class TestSQLAlchemyApplicationRecorder(ApplicationRecorderTestCase):
         db_uri = next(uris)
         db_uri = db_uri.lstrip("file:")
         db_url = "sqlite:///" + db_uri
+        self.datastore.close()
         self.datastore = SQLAlchemyDatastore(url=db_url, connect_args={"timeout": 15})
         self.assertFalse(self.datastore.access_lock)
         self.assertTrue(self.datastore.write_lock)
@@ -110,6 +123,9 @@ class TestSQLAlchemyApplicationRecorder(ApplicationRecorderTestCase):
 class TestSQLAlchemyTrackingRecorder(TrackingRecorderTestCase):
     def setUp(self) -> None:
         self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:")
+
+    def tearDown(self) -> None:
+        self.datastore.close()
 
     def create_recorder(self) -> TrackingRecorder:
         recorder = SQLAlchemyTrackingRecorder(
@@ -123,6 +139,9 @@ class TestSQLAlchemyTrackingRecorder(TrackingRecorderTestCase):
 class TestSQLAlchemyProcessRecorder(ProcessRecorderTestCase):
     def setUp(self) -> None:
         self.datastore = SQLAlchemyDatastore(url="sqlite:///:memory:")
+
+    def tearDown(self) -> None:
+        self.datastore.close()
 
     def create_recorder(self) -> ProcessRecorder:
         recorder = SQLAlchemyProcessRecorder(

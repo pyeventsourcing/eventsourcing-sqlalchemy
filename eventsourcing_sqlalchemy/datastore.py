@@ -297,3 +297,8 @@ class SQLAlchemyDatastore:
             if type(e).__name__ in exception_classes:
                 raise exception_classes[type(e).__name__](str(e)) from e
             raise
+
+    def close(self) -> None:
+        engine = self.engine
+        if engine and isinstance(engine, Engine):
+            engine.dispose()

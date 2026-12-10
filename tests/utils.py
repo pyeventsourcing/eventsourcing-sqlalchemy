@@ -19,10 +19,13 @@ def drop_pg_tables() -> None:
     url = "postgresql://eventsourcing:eventsourcing@localhost:5432/eventsourcing_sqlalchemy"
     for schema in ["public", "myschema"]:
         engine = create_engine(url=url)
-        meta = MetaData(schema=schema)
-        meta.reflect(bind=engine)
-        with engine.begin() as conn:
-            meta.drop_all(bind=conn)
+        try:
+            meta = MetaData(schema=schema)
+            meta.reflect(bind=engine)
+            with engine.begin() as conn:
+                meta.drop_all(bind=conn)
+        finally:
+            engine.dispose()
 
 
 def pg_close_all_connections() -> None:
@@ -35,12 +38,15 @@ def pg_close_all_connections() -> None:
         )
     engine = create_engine(url, isolation_level="AUTOCOMMIT")
 
-    terminate_sql = """
-    SELECT pg_terminate_backend(pid)
-    FROM pg_stat_activity
-    WHERE datname = :dbname
-      AND pid <> pg_backend_pid();
-    """
+    try:
+        terminate_sql = """
+        SELECT pg_terminate_backend(pid)
+        FROM pg_stat_activity
+        WHERE datname = :dbname
+          AND pid <> pg_backend_pid();
+        """
 
-    with engine.connect() as conn:
-        conn.execute(text(terminate_sql), {"dbname": "eventsourcing_sqlalchemy"})
+        with engine.connect() as conn:
+            conn.execute(text(terminate_sql), {"dbname": "eventsourcing_sqlalchemy"})
+    finally:
+        engine.dispose()

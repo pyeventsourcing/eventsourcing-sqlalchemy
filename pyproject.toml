@@ -52,7 +52,6 @@ coverage = "*"
 mypy = "*"
 ruff = "*"
 msgspec = "*"
-eventsourcing = { version = ">=9.5.3, <10.0", extras = ["crypto"] }
 psycopg = { version = "*", extras = ["binary", "pool"] }
 psycopg2-binary = "*"
 pytest = "*"
@@ -63,6 +62,8 @@ fastapi_sqlalchemy = "*"
 fastapi = "*"
 flask_sqlalchemy = "*"
 pyodbc = "*"
+eventsourcing = { version = ">=9.5.10, <10.0", extras = ["crypto"] }
+#eventsourcing = {path = "../eventsourcing", extras = ["crypto"], develop = true}
 
 [tool.black]
 line-length = 88

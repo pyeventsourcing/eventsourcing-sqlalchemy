@@ -8,7 +8,7 @@ from eventsourcing.tests.application import ExampleApplicationTestCase
 from eventsourcing.utils import clear_topic_cache, get_topic
 from fastapi_sqlalchemy import DBSessionMiddleware
 from sqlalchemy.engine.url import URL
-from sqlalchemy.orm import DeclarativeBase, Session, scoped_session
+from sqlalchemy.orm import Session, scoped_session
 
 from eventsourcing_sqlalchemy.factory import SQLAlchemyFactory
 from eventsourcing_sqlalchemy.recorders import SQLAlchemyApplicationRecorder
@@ -37,62 +37,64 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
         super().tearDown()
 
     def test_transactions_managed_outside_application(self) -> None:
-        app = Application[UUID]()
+        with Application[UUID]() as app:
 
-        assert isinstance(app.factory, SQLAlchemyFactory)  # For IDE/mypy.
-        assert isinstance(app.recorder, SQLAlchemyApplicationRecorder)  # For IDE/mypy.
+            assert isinstance(app.factory, SQLAlchemyFactory)  # For IDE/mypy.
+            assert isinstance(
+                app.recorder, SQLAlchemyApplicationRecorder
+            )  # For IDE/mypy.
 
-        # Create an aggregate - autoflush=True.
-        with app.recorder.transaction(commit=True) as session:
-            self.assertTrue(session.autoflush)
-            aggregate = Aggregate()
-            app.save(aggregate)
+            # Create an aggregate - autoflush=True.
+            with app.recorder.transaction(commit=True) as session:
+                self.assertTrue(session.autoflush)
+                aggregate = Aggregate()
+                app.save(aggregate)
 
-            # Get aggregate.
-            self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
+                # Get aggregate.
+                self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
 
-        # Create an aggregate - autoflush=False with session.no_autoflush.
-        with app.recorder.transaction(commit=True) as session:
-            with session.no_autoflush:
+            # Create an aggregate - autoflush=False with session.no_autoflush.
+            with app.recorder.transaction(commit=True) as session:
+                with session.no_autoflush:
+                    self.assertFalse(session.autoflush)
+                    aggregate = Aggregate()
+                    app.save(aggregate)
+
+                # Get aggregate.
+                self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
+
+            # Create an aggregate - autoflush=False with session.no_autoflush.
+            with app.recorder.transaction(commit=True) as session:
+                with session.no_autoflush:
+                    self.assertFalse(session.autoflush)
+                    aggregate = Aggregate()
+                    app.save(aggregate)
+
+                # Get aggregate.
+                self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
+
+            # Create an aggregate - autoflush=False after configuring session maker.
+            assert app.factory.datastore.session_maker is not None
+            app.factory.datastore.session_maker.kw["autoflush"] = False
+            with app.recorder.transaction(commit=True) as session:
                 self.assertFalse(session.autoflush)
                 aggregate = Aggregate()
                 app.save(aggregate)
 
-            # Get aggregate.
-            self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
+                # Get aggregate.
+                self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
 
-        # Create an aggregate - autoflush=False with session.no_autoflush.
-        with app.recorder.transaction(commit=True) as session:
-            with session.no_autoflush:
+        with Application[UUID](env={"SQLALCHEMY_AUTOFLUSH": "False"}) as app:
+
+            # Create an aggregate - autoflush=False after configuring environment.
+            assert isinstance(app.recorder, SQLAlchemyApplicationRecorder)
+            with app.recorder.transaction(commit=True) as session:
                 self.assertFalse(session.autoflush)
                 aggregate = Aggregate()
                 app.save(aggregate)
 
-            # Get aggregate.
-            self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
-
-        # Create an aggregate - autoflush=False after configuring session maker.
-        assert app.factory.datastore.session_maker is not None
-        app.factory.datastore.session_maker.kw["autoflush"] = False
-        with app.recorder.transaction(commit=True) as session:
-            self.assertFalse(session.autoflush)
-            aggregate = Aggregate()
-            app.save(aggregate)
-
-            # Get aggregate.
-            self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
-
-        app = Application(env={"SQLALCHEMY_AUTOFLUSH": "False"})
-
-        # Create an aggregate - autoflush=False after configuring environment.
-        assert isinstance(app.recorder, SQLAlchemyApplicationRecorder)
-        with app.recorder.transaction(commit=True) as session:
-            self.assertFalse(session.autoflush)
-            aggregate = Aggregate()
-            app.save(aggregate)
-
-            # Get aggregate.
-            self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
+                # Get aggregate.
+                self.assertIsInstance(app.repository.get(aggregate.id), Aggregate)
 
     def test_set_scoped_session(self) -> None:
         del os.environ["SQLALCHEMY_URL"]
@@ -102,49 +104,53 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
         from sqlalchemy.orm import sessionmaker  # noqa: PLC0415
 
         engine = create_engine(self.sqlalchemy_database_url)
-
         session = scoped_session(sessionmaker(autoflush=False, bind=engine))
 
-        class MyScopedSession(ScopedSessionAdapter):
-            def __getattribute__(self, item: str) -> None:
-                return getattr(session, item)
+        try:
 
-        scoped_session_topic = get_topic(MyScopedSession)
+            class MyScopedSession(ScopedSessionAdapter):
+                def __getattribute__(self, item: str) -> None:
+                    return getattr(session, item)
 
-        app = Application[UUID](
-            env={"SQLALCHEMY_SCOPED_SESSION_TOPIC": scoped_session_topic}
-        )
+            scoped_session_topic = get_topic(MyScopedSession)
 
-        # Handle request.
-        aggregate = Aggregate()
-        app.save(aggregate)
-        app.repository.get(aggregate.id)
-        session.commit()
+            with Application[UUID](
+                env={"SQLALCHEMY_SCOPED_SESSION_TOPIC": scoped_session_topic}
+            ) as app:
 
-        # After request.
-        session.remove()
+                # Handle request.
+                aggregate = Aggregate()
+                app.save(aggregate)
+                app.repository.get(aggregate.id)
+                session.commit()
 
-        # Handle request.
-        app.repository.get(aggregate.id)
+                # After request.
+                session.remove()
 
-        # After request.
-        session.remove()
+                # Handle request.
+                app.repository.get(aggregate.id)
 
-        # Handle request.
-        aggregate = Aggregate()
-        app.save(aggregate)
-        # forget to commit
+                # After request.
+                session.remove()
 
-        # After request.
-        session.remove()
+                # Handle request.
+                aggregate = Aggregate()
+                app.save(aggregate)
+                # forget to commit
 
-        # Handle request.
-        with self.assertRaises(AggregateNotFoundError):
-            # forgot to commit
-            app.repository.get(aggregate.id)
+                # After request.
+                session.remove()
 
-        # After request.
-        session.remove()
+                # Handle request.
+                with self.assertRaises(AggregateNotFoundError):
+                    # forgot to commit
+                    app.repository.get(aggregate.id)
+
+                # After request.
+                session.remove()
+        finally:
+            session.remove()
+            engine.dispose()
 
     def test_flask_sqlalchemy(self) -> None:  # (40% popularity for Python Web devs)
         # flask_sqlalchemy.SQLAlchemy.session  #  <- this is an SQLA scoped_session
@@ -157,10 +163,7 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
         flask_app = Flask(__name__)
         flask_app.config["SQLALCHEMY_DATABASE_URI"] = self.sqlalchemy_database_url
 
-        class Base(DeclarativeBase):
-            pass
-
-        db = SQLAlchemy(flask_app, model_class=Base)
+        db = SQLAlchemy(flask_app)
 
         class FlaskScopedSession(ScopedSessionAdapter):
             def __getattribute__(self, item: str) -> None:
@@ -215,23 +218,24 @@ class TestApplicationWithSQLAlchemy(ExampleApplicationTestCase):
                 env={"SQLALCHEMY_SCOPED_SESSION_TOPIC": get_topic(FastapiScopedSession)}
             )
 
-        with db(commit_on_exit=True):
-            # Handle request.
-            aggregate = Aggregate()
-            es_app.save(aggregate)
-            es_app.repository.get(aggregate.id)
+        with es_app:
+            with db(commit_on_exit=True):
+                # Handle request.
+                aggregate = Aggregate()
+                es_app.save(aggregate)
+                es_app.repository.get(aggregate.id)
 
-        with db():
-            es_app.repository.get(aggregate.id)
+            with db():
+                es_app.repository.get(aggregate.id)
 
-        with db(commit_on_exit=False):
-            # Handle request.
-            aggregate = Aggregate()
-            es_app.save(aggregate)
-            es_app.repository.get(aggregate.id)
+            with db(commit_on_exit=False):
+                # Handle request.
+                aggregate = Aggregate()
+                es_app.save(aggregate)
+                es_app.repository.get(aggregate.id)
 
-        with db(), self.assertRaises(AggregateNotFoundError):
-            es_app.repository.get(aggregate.id)
+            with db(), self.assertRaises(AggregateNotFoundError):
+                es_app.repository.get(aggregate.id)
 
     #
     # def test_tornado_sqlalchemy(self) -> None:  # 3% popularity
@@ -384,8 +388,8 @@ class TestWithConnectionCreatorTopic(TestCase):
             ),
             "SQLALCHEMY_CONNECTION_CREATOR_TOPIC": creator_topic,
         }
-        with self.assertRaises(MyCreatorError):
-            Application(env=env)
+        with self.assertRaises(MyCreatorError), Application(env=env):
+            pass
 
 
 del ExampleApplicationTestCase

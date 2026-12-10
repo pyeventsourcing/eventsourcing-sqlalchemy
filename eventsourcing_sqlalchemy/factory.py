@@ -19,6 +19,8 @@ from eventsourcing_sqlalchemy.recorders import (
 )
 
 if TYPE_CHECKING:
+    from types import TracebackType
+
     from sqlalchemy.orm import Session, scoped_session
 
 
@@ -133,6 +135,18 @@ class SQLAlchemyFactory(InfrastructureFactory[SQLAlchemyTrackingRecorder]):
     def env_create_table(self) -> bool:
         default = "yes"
         return strtobool(self.env.get(self.CREATE_TABLE) or default)
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        self.close()
+        super().__exit__(exc_type, exc_val, exc_tb)
+
+    def close(self) -> None:
+        self.datastore.close()
 
 
 Factory = SQLAlchemyFactory

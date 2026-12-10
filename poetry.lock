@@ -1003,14 +1003,14 @@ wmi = ["wmi (>=1.5.1) ; sys_platform == \"win32\""]
 
 [[package]]
 name = "eventsourcing"
-version = "9.5.9"
+version = "9.5.10"
 description = "Event sourcing in Python"
 optional = false
 python-versions = ">=3.11.0"
 groups = ["main", "dev"]
 files = [
-    {file = "eventsourcing-9.5.9-py3-none-any.whl", hash = "sha256:d6dc3d201a53497e027dcc6c2b5a2efac75f30a029e4003fe62280ec9b95be98"},
-    {file = "eventsourcing-9.5.9.tar.gz", hash = "sha256:46f4b889f8010cf9e40327470c33d066a7e04a8ffbdef73001a60e10290b5f87"},
+    {file = "eventsourcing-9.5.10-py3-none-any.whl", hash = "sha256:91e853fd64624415c8b17fe033e2f9c529c9247130a01eb13aa5cec997f0b9c0"},
+    {file = "eventsourcing-9.5.10.tar.gz", hash = "sha256:b4e5dad9fb91bb9435b1f6053ee342b2027770ac2bac945cce1082b618e83334"},
 ]
 
 [package.dependencies]
@@ -1447,14 +1447,14 @@ protobuf = ">=6.33.5,<8.0.0"
 
 [[package]]
 name = "idna"
-version = "3.21"
+version = "3.22"
 description = "Internationalized Domain Names in Applications (IDNA)"
 optional = false
 python-versions = ">=3.10"
 groups = ["dev"]
 files = [
-    {file = "idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"},
-    {file = "idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb"},
+    {file = "idna-3.22-py3-none-any.whl", hash = "sha256:31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4"},
+    {file = "idna-3.22.tar.gz", hash = "sha256:136575f565152762663bf6bd8c7f11b78fc2e31c9b7bc2305c5a7bc61b7788ed"},
 ]
 
 [package.extras]
@@ -3525,4 +3525,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11.0"
-content-hash = "c17a801f05654e8c067b37f29b6a528007881de504ed64cc60d706ff7bf03777"
+content-hash = "d3fc68f8743a816c6f2a13c69d683f769d542dd8ccf1e7a967c8d951949345a6"
