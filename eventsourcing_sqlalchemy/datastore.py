@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import sqlite3
 from contextlib import contextmanager
 from contextvars import ContextVar, Token
-from threading import Lock, Semaphore
+from threading import Lock
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 import sqlalchemy.exc
@@ -31,6 +32,7 @@ from eventsourcing_sqlalchemy.models import (
 )
 
 if TYPE_CHECKING:
+    from _thread import LockType
     from collections.abc import Generator
     from types import TracebackType
 
@@ -60,13 +62,14 @@ exception_classes = {
 class Transaction:
     def __init__(
         self,
-        session: Session | scoped_session[Session],
+        session_factory: sessionmaker[Session] | scoped_session[Session],
         *,
         commit: bool,
-        lock: Semaphore | None,
+        lock: LockType | None,
         is_scoped_session: bool = False,
     ):
-        self.session = session
+        self._session_factory = session_factory
+        self.session: Session | scoped_session[Session] | None = None
         self.commit = commit
         self.lock = lock
         self.nested_level = 0
@@ -74,10 +77,28 @@ class Transaction:
         self.is_scoped_session = is_scoped_session
 
     def __enter__(self) -> Session:
-        if self.nested_level == 0 and not self.is_scoped_session:
-            self.session.begin()
+        if self.nested_level == 0:
+            if self.lock is not None:
+                self.lock.acquire()
+            try:
+                if self.is_scoped_session:
+                    self.session = cast(scoped_session[Session], self._session_factory)
+                else:
+                    self.session = cast(sessionmaker[Session], self._session_factory)()
+                    self.token = transactions.set(self)
+                    self.session.begin()
+            except BaseException:
+                if not self.is_scoped_session:
+                    if self.token is not None:
+                        transactions.reset(self.token)
+                        self.token = None
+                    if self.session is not None:
+                        self.session.close()
+                if self.lock is not None:
+                    self.lock.release()
+                raise
         self.nested_level += 1
-        return cast("Session", self.session)
+        return cast(Session, self.session)
 
     def __exit__(
         self,
@@ -88,17 +109,19 @@ class Transaction:
     ) -> bool | None:
         self.nested_level -= 1
         if self.nested_level == 0:
+            assert self.session is not None
             try:
                 if exc_value:
                     if not self.is_scoped_session:
                         self.session.rollback()
                     raise exc_value
                 if not self.commit:
-                    try:
-                        if not self.is_scoped_session:
+                    if not self.is_scoped_session:
+                        with contextlib.suppress(
+                            sqlite3.OperationalError,
+                            sqlalchemy.exc.OperationalError,
+                        ):
                             self.session.rollback()
-                    except sqlite3.OperationalError:
-                        pass
                 elif not self.is_scoped_session:
                     self.session.commit()
             except sqlalchemy.exc.InterfaceError as e:
@@ -106,10 +129,7 @@ class Transaction:
             except sqlalchemy.exc.DataError as e:
                 raise DataError(e) from e
             except sqlalchemy.exc.OperationalError as e:
-                if isinstance(e.args[0], sqlite3.OperationalError) and self.lock:
-                    pass
-                else:
-                    raise OperationalError(e) from e
+                raise OperationalError(e) from e
             except sqlalchemy.exc.IntegrityError as e:
                 raise IntegrityError(e) from e
             except sqlalchemy.exc.InternalError as e:
@@ -123,12 +143,15 @@ class Transaction:
             except sqlalchemy.exc.SQLAlchemyError as e:
                 raise PersistenceError(e) from e
             finally:
-                if self.lock is not None:
-                    self.lock.release()
-                if not self.is_scoped_session:
-                    self.session.close()
-                    assert self.token is not None
-                    transactions.reset(self.token)
+                try:
+                    if not self.is_scoped_session:
+                        self.session.close()
+                finally:
+                    if not self.is_scoped_session and self.token is not None:
+                        transactions.reset(self.token)
+                        self.token = None
+                    if self.lock is not None:
+                        self.lock.release()
         return None
 
 
@@ -148,48 +171,55 @@ class SQLAlchemyDatastore:
         schema: str | None = None,
         **engine_kwargs: Any,
     ):
+        self.engine: Engine | Connection | None = None
+        self.session_maker: sessionmaker[Session] | None = None
         self.schema = schema
         self.scoped_session: scoped_session[Session] | None = None
         self.is_sqlite_in_memory_db = False
         self.is_sqlite_filedb = False
         self.is_sqlite_wal_mode = False
-        self.access_lock: Semaphore | None = None
-        self.write_lock: Semaphore | None = None
+        self.access_lock: LockType | None = None
+        self.write_lock: LockType | None = None
         self._tried_init_sqlite_wal_mode = False
         self._wal_mode_lock = Lock()
+        self._owns_engine = False
 
         if session is not None:
             self.set_scoped_session(session)
         elif session_maker is not None:
-            self.session_maker: sessionmaker[Session] | None = session_maker
-            self.engine: Engine | Connection | None = self.session_maker().get_bind()
+            self.session_maker = session_maker
+            with self.session_maker() as maker:
+                self.engine = maker.get_bind()
         elif url:
             if url.startswith("sqlite"):
                 if ":memory:" in url or "mode=memory" in url:
                     engine_kwargs = dict(engine_kwargs)
                     self.is_sqlite_in_memory_db = True
-                    connect_args = engine_kwargs.get("connect_args") or {}
+                    connect_args = dict(engine_kwargs.get("connect_args") or {})
                     if "check_same_thread" not in connect_args:
                         connect_args["check_same_thread"] = False
                     engine_kwargs["connect_args"] = connect_args
                     if "poolclass" not in engine_kwargs:
                         engine_kwargs["poolclass"] = StaticPool
-                    self.access_lock = Semaphore()
+                    self.access_lock = Lock()
                 else:
-                    self.write_lock = Semaphore()
+                    self.write_lock = Lock()
 
             engine = create_engine(url, echo=False, **engine_kwargs)
+            self._owns_engine = True
             self.is_sqlite_filedb = (
                 engine.dialect.name == "sqlite" and not self.is_sqlite_in_memory_db
             )
             self.engine = engine
             self.session_maker = sessionmaker(bind=self.engine, autoflush=autoflush)
 
-        else:
-            self.engine = None
-            self.session_maker = None
-
     def set_scoped_session(self, session: scoped_session[Session]) -> None:
+        self.close()
+        self._owns_engine = False
+        self.is_sqlite_in_memory_db = False
+        self.is_sqlite_filedb = False
+        self.is_sqlite_wal_mode = False
+        self._tried_init_sqlite_wal_mode = False
         self.scoped_session = session
         self.access_lock = None
         self.write_lock = None
@@ -197,49 +227,65 @@ class SQLAlchemyDatastore:
         self.session_maker = None
 
     def init_sqlite_wal_mode(self) -> None:
-        self._tried_init_sqlite_wal_mode = True
-        if self.is_sqlite_filedb and not self.is_sqlite_wal_mode:
-            with self._wal_mode_lock:
+        if self._tried_init_sqlite_wal_mode:
+            return
+        with self._wal_mode_lock:
+            if self._tried_init_sqlite_wal_mode:
+                return
+            if self.is_sqlite_filedb and not self.is_sqlite_wal_mode:
                 engine = self.engine
                 assert engine and isinstance(engine, Engine)
                 with engine.connect() as connection:
                     cursor_result = connection.execute(text("PRAGMA journal_mode=WAL;"))
                     if next(iter(cursor_result))[0] == "wal":
                         self.is_sqlite_wal_mode = True
+            self._tried_init_sqlite_wal_mode = True
 
     def transaction(self, *, commit: bool) -> Transaction:
         try:
             transaction = transactions.get()
-            if commit is True and transaction.commit is False:
-                msg = "Transaction already started with commit=False"
-                raise ProgrammingError(msg)
         except LookupError:
             if not self._tried_init_sqlite_wal_mode:
-                # Do this after creating tables otherwise
-                # get disk I/0 error with SQLA v2.
                 self.init_sqlite_wal_mode()
-            lock: Semaphore | None = None
+            lock: LockType | None = None
             if self.access_lock:
-                self.access_lock.acquire()
                 lock = self.access_lock
             elif commit and self.write_lock:
-                self.write_lock.acquire()
                 lock = self.write_lock
-            session: Session | scoped_session[Session]
+            session_factory: sessionmaker[Session] | scoped_session[Session]
             if self.scoped_session is None:
                 assert self.session_maker is not None
-                session = self.session_maker()
+                session_factory = self.session_maker
             else:
-                session = self.scoped_session
+                session_factory = self.scoped_session
             transaction = Transaction(
-                session,
+                session_factory,
                 commit=commit,
                 lock=lock,
                 is_scoped_session=self.scoped_session is not None,
             )
-            if self.scoped_session is None:
-                transaction.token = transactions.set(transaction)
+        else:
+            if commit is True and transaction.commit is False:
+                msg = "Transaction already started with commit=False"
+                raise ProgrammingError(msg)
         return transaction
+
+    @contextmanager
+    def get_connection(self) -> Generator[Connection]:
+        engine = self.engine
+        assert engine and isinstance(engine, Engine)
+        if self.access_lock is not None:
+            self.access_lock.acquire()
+        try:
+            with engine.connect() as conn:
+                yield conn
+        except Exception as e:
+            if type(e).__name__ in exception_classes:
+                raise exception_classes[type(e).__name__](str(e)) from e
+            raise
+        finally:
+            if self.access_lock is not None:
+                self.access_lock.release()
 
     @classmethod
     def define_record_class(
@@ -284,21 +330,13 @@ class SQLAlchemyDatastore:
                 },
             )
             cls.record_classes[record_classes_key] = (record_class, base_cls)
-        return cast("type[TRecord]", record_class)
-
-    @contextmanager
-    def get_connection(self) -> Generator[Connection]:
-        engine = self.engine
-        assert engine and isinstance(engine, Engine)
-        try:
-            with engine.connect() as conn:
-                yield conn
-        except Exception as e:
-            if type(e).__name__ in exception_classes:
-                raise exception_classes[type(e).__name__](str(e)) from e
-            raise
+        return cast(type[TRecord], record_class)
 
     def close(self) -> None:
         engine = self.engine
-        if engine and isinstance(engine, Engine):
-            engine.dispose()
+        if self._owns_engine and engine and isinstance(engine, Engine):
+            if self.access_lock is not None:
+                with self.access_lock:
+                    engine.dispose()
+            else:
+                engine.dispose()

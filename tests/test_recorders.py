@@ -1,4 +1,4 @@
-from threading import Semaphore
+from _thread import LockType
 from uuid import uuid4
 
 from eventsourcing.persistence import (
@@ -103,7 +103,7 @@ class TestSQLAlchemyApplicationRecorder(ApplicationRecorderTestCase):
         self.assertFalse(self.datastore.is_sqlite_wal_mode)
         self.assertTrue(self.datastore.access_lock)
         self.assertFalse(self.datastore.write_lock)
-        self.assertIsInstance(self.datastore.access_lock, Semaphore)
+        self.assertIsInstance(self.datastore.access_lock, LockType)
         super().test_concurrent_no_conflicts(initial_position=initial_position)
 
     def test_concurrent_no_conflicts_sqlite_filedb(self) -> None:
@@ -115,7 +115,7 @@ class TestSQLAlchemyApplicationRecorder(ApplicationRecorderTestCase):
         self.datastore = SQLAlchemyDatastore(url=db_url, connect_args={"timeout": 15})
         self.assertFalse(self.datastore.access_lock)
         self.assertTrue(self.datastore.write_lock)
-        self.assertIsInstance(self.datastore.write_lock, Semaphore)
+        self.assertIsInstance(self.datastore.write_lock, LockType)
         super().test_concurrent_no_conflicts()
         self.assertTrue(self.datastore.is_sqlite_wal_mode)
 
