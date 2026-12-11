@@ -36,7 +36,6 @@ keywords=[
 dependencies = [
     "sqlalchemy>=2.0",
     "eventsourcing>=9.5.3, <10.0",
-    "pyrefly (>=0.60.0)",
 ]
 [project.urls]
 repository = "https://github.com/pyeventsourcing/eventsourcing-sqlalchemy"
@@ -51,6 +50,7 @@ black = { version = "*", allow-prereleases = true }
 coverage = "*"
 mypy = "*"
 ruff = "*"
+pyrefly = { version = ">=0.60.0" }
 msgspec = "*"
 psycopg = { version = "*", extras = ["binary", "pool"] }
 psycopg2-binary = "*"

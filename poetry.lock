@@ -2968,7 +2968,7 @@ version = "1.5.3"
 description = "A fast type checker and language server for Python with powerful IDE features"
 optional = false
 python-versions = ">=3.8"
-groups = ["main"]
+groups = ["dev"]
 files = [
     {file = "pyrefly-1.5.3-py3-none-macosx_10_12_x86_64.whl", hash = "sha256:906d8eef3c02c3b0663755208acf60ef289a5191d7cadfc77e06b88f580fa65d"},
     {file = "pyrefly-1.5.3-py3-none-macosx_11_0_arm64.whl", hash = "sha256:7851870a932bac8d3db37ffc3da56ed3a817c9a577bbb3cd6a36d1ec3687b116"},
@@ -3525,4 +3525,4 @@ propcache = ">=0.2.1"
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11.0"
-content-hash = "d3fc68f8743a816c6f2a13c69d683f769d542dd8ccf1e7a967c8d951949345a6"
+content-hash = "44b98b47bb26cf05da83fe75efcc26bed86368701a672067ca0ddc5e7c7bc044"
